@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -8,6 +8,9 @@ import { catchError, debounceTime, distinctUntilChanged, of, startWith, switchMa
 import { extractError } from '../core/error.util';
 import { Voyage } from '../core/models';
 import { VoyageService } from '../core/voyage.service';
+import { bannerGradient, destinationInitial } from '../core/visual.util';
+
+type SortKey = 'date' | 'priceAsc' | 'priceDesc';
 
 @Component({
   selector: 'app-voyage-list',
@@ -20,15 +23,25 @@ import { VoyageService } from '../core/voyage.service';
         <p class="muted">Trouvez votre prochaine destination et réservez en quelques clics.</p>
       </div>
 
-      <div class="search-bar">
-        <label for="search" class="sr-only">Rechercher une destination</label>
-        <input
-          id="search"
-          type="search"
-          class="input"
-          placeholder="Rechercher une destination (ex. Paris)"
-          [formControl]="search"
-        />
+      <div class="toolbar">
+        <div class="search-bar">
+          <label for="search" class="sr-only">Rechercher une destination</label>
+          <input
+            id="search"
+            type="search"
+            class="input"
+            placeholder="Rechercher une destination (ex. Paris)"
+            [formControl]="search"
+          />
+        </div>
+        <div>
+          <label for="sort" class="sr-only">Trier les voyages</label>
+          <select id="sort" class="input" (change)="onSort($event)">
+            <option value="date">Date de départ</option>
+            <option value="priceAsc">Prix croissant</option>
+            <option value="priceDesc">Prix décroissant</option>
+          </select>
+        </div>
       </div>
 
       @if (loading()) {
@@ -36,9 +49,14 @@ import { VoyageService } from '../core/voyage.service';
       } @else if (error()) {
         <div class="alert alert-error" role="alert">{{ error() }}</div>
       } @else {
+        <p class="muted small" aria-live="polite">{{ sorted().length }} voyage(s) trouvé(s)</p>
+
         <div class="grid">
-          @for (v of voyages(); track v.id) {
+          @for (v of sorted(); track v.id) {
             <article class="card voyage-card">
+              <div class="banner" [style.background]="gradient(v.destination)" aria-hidden="true">
+                {{ initial(v.destination) }}
+              </div>
               <h2>{{ v.destination }}</h2>
               <p class="muted">{{ v.description }}</p>
               <p class="dates">
@@ -65,10 +83,26 @@ import { VoyageService } from '../core/voyage.service';
 export class VoyageListComponent {
   private readonly voyageService = inject(VoyageService);
 
+  readonly gradient = bannerGradient;
+  readonly initial = destinationInitial;
+
   readonly search = new FormControl('', { nonNullable: true });
   readonly voyages = signal<Voyage[]>([]);
+  readonly sort = signal<SortKey>('date');
   readonly loading = signal(true);
   readonly error = signal('');
+
+  readonly sorted = computed(() => {
+    const list = [...this.voyages()];
+    switch (this.sort()) {
+      case 'priceAsc':
+        return list.sort((a, b) => a.price - b.price);
+      case 'priceDesc':
+        return list.sort((a, b) => b.price - a.price);
+      default:
+        return list.sort((a, b) => a.departureDate.localeCompare(b.departureDate));
+    }
+  });
 
   constructor() {
     // La recherche se lance 300 ms après la dernière frappe, et annule la requête précédente
@@ -95,5 +129,9 @@ export class VoyageListComponent {
         this.voyages.set(list);
         this.loading.set(false);
       });
+  }
+
+  onSort(event: Event): void {
+    this.sort.set((event.target as HTMLSelectElement).value as SortKey);
   }
 }
